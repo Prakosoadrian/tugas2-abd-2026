@@ -12,8 +12,6 @@ venv/
 .ipynb_checkpoints
 
 # Data
-data/raw/
-data/processed/
 *.parquet
 *.csv
 *.zip
