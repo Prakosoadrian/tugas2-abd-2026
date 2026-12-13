@@ -397,7 +397,7 @@ with tab1:
 
         st.plotly_chart(
             fig_tren,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -453,7 +453,7 @@ with tab1:
 
         st.plotly_chart(
             fig_volume,
-            use_container_width=True
+            width="stretch"
         )
 
     else:
@@ -532,7 +532,7 @@ with tab2:
 
             st.plotly_chart(
                 fig_kategori,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -574,7 +574,7 @@ with tab2:
 
             st.plotly_chart(
                 fig_bayar,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -624,7 +624,7 @@ with tab2:
 
         st.plotly_chart(
             fig_box,
-            use_container_width=True
+            width="stretch"
         )
 
     else:
@@ -655,7 +655,7 @@ with tab3:
 
         df_terfilter.head(100),
 
-        use_container_width=True
+        width="stretch"
 
     )
 
@@ -788,7 +788,7 @@ with tab4:
 
         st.plotly_chart(
             fig_jam,
-            use_container_width=True
+            width="stretch"
         )
 
         st.caption(
@@ -880,7 +880,7 @@ with tab4:
 
         st.plotly_chart(
             fig_jarak,
-            use_container_width=True
+            width="stretch"
         )
 
         st.divider()
@@ -955,7 +955,7 @@ with tab4:
 
             st.plotly_chart(
                 fig_bulan_trip,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -997,7 +997,7 @@ with tab4:
 
             st.plotly_chart(
                 fig_bulan_bayar,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -1009,7 +1009,7 @@ with tab4:
 
         st.dataframe(
             df_bulan,
-            use_container_width=True
+            width="stretch"
         )
 
     else:
