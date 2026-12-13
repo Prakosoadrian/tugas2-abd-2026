@@ -1,9 +1,8 @@
 
-import os
-import duckdb
 import polars as pl
 import plotly.graph_objects as go
 import streamlit as st
+from huggingface_hub import hf_hub_download
 
 # =========================================================
 # 1. KONFIGURASI HALAMAN
@@ -27,121 +26,80 @@ st.caption(
     "menggunakan dataset tahun 2024."
 )
 
-DATA_PATH = "data/processed/yellow_taxi_2024_clean.parquet"
+HF_REPO_ID = "Prakosoadrian/nyc-yellow-taxi-2024"
+HF_FILENAME = "yellow_taxi_2024_dashboard.parquet"
 
 
 # =========================================================
-# 2. LOAD DAN AGREGASI DATA MENGGUNAKAN DUCKDB
+# 2. LOAD DATA AGREGASI DARI HUGGING FACE
 # =========================================================
 
-@st.cache_data(show_spinner="Memuat dan mengolah dataset NYC Taxi...")
-
+@st.cache_data(show_spinner="Mengunduh dan memuat dataset dari Hugging Face...")
 def load_and_aggregate_data():
 
-    if not os.path.exists(DATA_PATH):
-        raise FileNotFoundError(
-            f"Dataset tidak ditemukan: {DATA_PATH}"
+    parquet_path = hf_hub_download(
+        repo_id=HF_REPO_ID,
+        filename=HF_FILENAME,
+        repo_type="dataset"
+    )
+
+    df_hasil = pl.read_parquet(parquet_path)
+
+    required_columns = [
+        "wilayah",
+        "tanggal",
+        "bulan",
+        "jam",
+        "kategori_jarak",
+        "nilai_metrik",
+        "kategori",
+        "volume",
+        "total_pembayaran"
+    ]
+
+    missing_columns = [
+        column for column in required_columns
+        if column not in df_hasil.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            "Kolom wajib tidak ditemukan pada dataset: "
+            + ", ".join(missing_columns)
         )
 
-    con = duckdb.connect()
-
-    sql_query = f"""
-        SELECT
-
-            CAST(PULocationID AS VARCHAR) AS wilayah,
-
-            CAST(tpep_pickup_datetime AS DATE) AS tanggal,
-
-            STRFTIME(
-                tpep_pickup_datetime,
-                '%Y-%m'
-            ) AS bulan,
-
-            EXTRACT(
-                HOUR FROM tpep_pickup_datetime
-            )::INTEGER AS jam,
-
-            CASE
-                WHEN trip_distance <= 1
-                    THEN '1. 0-1 mil'
-
-                WHEN trip_distance <= 3
-                    THEN '2. 1-3 mil'
-
-                WHEN trip_distance <= 5
-                    THEN '3. 3-5 mil'
-
-                WHEN trip_distance <= 10
-                    THEN '4. 5-10 mil'
-
-                ELSE '5. Lebih dari 10 mil'
-            END AS kategori_jarak,
-
-            ROUND(
-                AVG(total_amount),
-                2
-            ) AS nilai_metrik,
-
-            CASE
-                WHEN payment_type = 1
-                    THEN 'Kartu Kredit'
-
-                WHEN payment_type = 2
-                    THEN 'Tunai'
-
-                WHEN payment_type = 3
-                    THEN 'Tanpa Biaya'
-
-                WHEN payment_type = 4
-                    THEN 'Sengketa'
-
-                WHEN payment_type = 0
-                    THEN 'Kode 0'
-
-                ELSE 'Kategori Lain'
-            END AS kategori,
-
-            COUNT(*) AS volume,
-
-            SUM(total_amount) AS total_pembayaran
-
-        FROM read_parquet('{DATA_PATH}')
-
-        WHERE
-            PULocationID IS NOT NULL
-            AND payment_type IS NOT NULL
-            AND trip_distance > 0
-
-        GROUP BY
-            wilayah,
-            tanggal,
-            bulan,
-            jam,
-            kategori_jarak,
-            kategori
-
-        ORDER BY
-            tanggal
-    """
-
-    try:
-        df_hasil = con.sql(sql_query).pl()
-
-    finally:
-        con.close()
+    # Pastikan tipe kolom konsisten untuk filter dan visualisasi.
+    df_hasil = df_hasil.with_columns([
+        pl.col("wilayah").cast(pl.Utf8),
+        pl.col("tanggal").cast(pl.Date),
+        pl.col("bulan").cast(pl.Utf8),
+        pl.col("jam").cast(pl.Int32),
+        pl.col("kategori_jarak").cast(pl.Utf8),
+        pl.col("nilai_metrik").cast(pl.Float64),
+        pl.col("kategori").cast(pl.Utf8),
+        pl.col("volume").cast(pl.Int64),
+        pl.col("total_pembayaran").cast(pl.Float64)
+    ])
 
     return df_hasil
 
 
-# Memuat data
-
+# Memuat data dari Hugging Face.
 try:
-
     df = load_and_aggregate_data()
 
-except Exception as e:
+    st.success(
+        "Dataset agregasi berhasil dimuat dari Hugging Face."
+    )
 
-    st.error(f"Gagal memuat dataset: {e}")
+except Exception as e:
+    st.error(
+        f"Gagal memuat dataset dari Hugging Face: {e}"
+    )
+    st.info(
+        "Pastikan repository Hugging Face bersifat Public "
+        "dan file yellow_taxi_2024_dashboard.parquet tersedia."
+    )
     st.stop()
 
 
