@@ -82,18 +82,17 @@ Kontribusi setiap anggota dinilai dari riwayat commit, jadi pastikan akun GitHub
 
 Identitas lengkap (nama, NIM, akun GitHub) dicantumkan di [`identitas.md`](identitas.md). Tabel berikut menjelaskan pembagian peran:
 
-| No | Nama | Peran / Kontribusi Utama |
-|:--:|------|--------------------------|
-| 1 | [Nama Mahasiswa 1] | Lead Architect / Data Pipeline |
-| 2 | [Nama Mahasiswa 2] | Backend Query / DuckDB Engine |
-| 3 | [Nama Mahasiswa 3] | Frontend Streamlit / Visualisasi |
 
+| No. | Nama Anggota | NIM | Tanggung Jawab |
+|---|---|---|---|
+| 1 | Vinito Adrian Prakoso | 202310370311269 | **Data Engineer & Data Analyst:** Mengunduh dan mengelola dataset NYC Yellow Taxi, melakukan data profiling dan preprocessing, menyiapkan dataset Parquet, melakukan eksplorasi data, menyusun query analisis menggunakan DuckDB, melakukan transformasi menggunakan Polars, serta mengelola penyimpanan dataset di Hugging Face Hub. |
+| 2 | Muhammad Rayya Anugrahing G. | 202310370311298 | **Dashboard Developer & Documentation:** Mengembangkan dashboard interaktif menggunakan Streamlit dan Plotly, mengintegrasikan dataset agregasi, mengelola repository GitHub, menyusun dokumentasi proyek, serta menyiapkan Docker dan deployment aplikasi ke Streamlit Community Cloud. |
 ---
 
 ## Tautan Produk Data
 
-- **Live Dashboard (HuggingFace Spaces):** `https://huggingface.co/spaces/[username_hf]/[nama_app]`
-- **Video Demo (3–5 Menit):** `https://youtu.be/[video_id]` atau Google Drive Link
+- **Live Dashboard (HuggingFace Spaces):** `https://tugas2-abd-2026-jdydkb78kwlev33avmcgbd.streamlit.app/`
+- **Video Demo (3–5 Menit):** `https://youtu.be/WAagGyV8ORY` atau Google Drive Link
 
 ---
 
