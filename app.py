@@ -1,9 +1,11 @@
 
 import polars as pl
+import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
 from huggingface_hub import hf_hub_download
+from datetime import date
 
 
 # =========================================================
@@ -19,98 +21,77 @@ st.set_page_config(
 
 st.title("🚕 NYC Yellow Taxi Analytics Dashboard")
 
-st.markdown(
-    "Produk Data Interaktif — Tugas 2 Kuliah Analisis Big Data"
-)
-
-st.caption(
-    "Analisis perjalanan Yellow Taxi New York City "
-    "menggunakan dataset tahun 2024."
-)
-
-HF_REPO_ID = "Prakosoadrian/nyc-yellow-taxi-2024"
-HF_FILENAME = "yellow_taxi_2024_dashboard.parquet"
-
-BATAS_BOXPLOT = 1500
-BATAS_DOWNLOAD = 100_000
+st.markdown("""
+Dashboard analisis perjalanan NYC Yellow Taxi tahun 2024.
+Gunakan filter pada sidebar untuk melihat data berdasarkan wilayah,
+kategori, dan rentang tanggal.
+""")
 
 
 # =========================================================
-# 2. MEMUAT DATASET DARI HUGGING FACE
+# 2. KONFIGURASI DATASET
+# =========================================================
+
+REPO_ID = "Prakosoadrian/nyc-yellow-taxi-2024"
+
+FILE_NAME = "yellow_taxi_2024_dashboard.parquet"
+
+REQUIRED_COLUMNS = [
+    "wilayah",
+    "tanggal",
+    "bulan",
+    "jam",
+    "kategori_jarak",
+    "nilai_metrik",
+    "kategori",
+    "volume",
+    "total_pembayaran"
+]
+
+
+# =========================================================
+# 3. LOAD DATASET DARI HUGGING FACE
 # =========================================================
 
 @st.cache_data(show_spinner=False, max_entries=1)
 def load_data():
 
-    parquet_path = hf_hub_download(
-        repo_id=HF_REPO_ID,
-        filename=HF_FILENAME,
+    file_path = hf_hub_download(
+        repo_id=REPO_ID,
+        filename=FILE_NAME,
         repo_type="dataset"
     )
 
-    df = pl.read_parquet(parquet_path)
+    df = pl.read_parquet(file_path)
 
-    required_columns = [
-        "wilayah",
-        "tanggal",
-        "bulan",
-        "jam",
-        "kategori_jarak",
-        "nilai_metrik",
-        "kategori",
-        "volume",
-        "total_pembayaran"
-    ]
-
+    # Validasi kolom
     missing_columns = [
-        col for col in required_columns
+        col for col in REQUIRED_COLUMNS
         if col not in df.columns
     ]
 
     if missing_columns:
         raise ValueError(
-            "Kolom tidak ditemukan: "
-            + ", ".join(missing_columns)
+            f"Kolom berikut tidak ditemukan: {missing_columns}"
         )
 
-    # Konversi tipe data sesuai struktur dataset.
-
+    # Konversi tipe data
     df = df.with_columns([
-
         pl.col("wilayah").cast(pl.String, strict=False),
-
         pl.col("tanggal").cast(pl.Date, strict=False),
-
         pl.col("bulan").cast(pl.String, strict=False),
-
         pl.col("jam").cast(pl.Int32, strict=False),
-
-        pl.col("kategori_jarak").cast(
-            pl.String, strict=False
-        ),
-
-        pl.col("nilai_metrik").cast(
-            pl.Float64, strict=False
-        ),
-
+        pl.col("kategori_jarak").cast(pl.String, strict=False),
+        pl.col("nilai_metrik").cast(pl.Float64, strict=False),
         pl.col("kategori").cast(pl.String, strict=False),
-
         pl.col("volume").cast(pl.Int64, strict=False),
-
-        pl.col("total_pembayaran").cast(
-            pl.Float64, strict=False
-        )
-
+        pl.col("total_pembayaran").cast(pl.Float64, strict=False)
     ])
 
-    # Hapus baris dengan kolom penting yang kosong.
-
+    # Menghapus data yang tidak memiliki nilai penting
     df = df.drop_nulls([
-        "wilayah",
         "tanggal",
-        "bulan",
-        "jam",
-        "kategori_jarak",
+        "wilayah",
         "kategori",
         "volume",
         "total_pembayaran"
@@ -120,24 +101,16 @@ def load_data():
 
 
 # =========================================================
-# 3. LOAD DATA DAN PENANGANAN ERROR
+# 4. MEMUAT DATA
 # =========================================================
 
 try:
 
-    with st.spinner(
-        "Mengunduh dan membaca dataset dari Hugging Face..."
-    ):
+    with st.spinner("Sedang memuat dataset NYC Yellow Taxi..."):
 
         df = load_data()
 
-    if df.height == 0:
-        st.error("Dataset tidak memiliki data valid.")
-        st.stop()
-
-    st.success(
-        f"Dataset berhasil dimuat: {df.height:,} baris."
-    )
+    st.success("Dataset berhasil dimuat!")
 
 except Exception as e:
 
@@ -149,744 +122,558 @@ except Exception as e:
 
 
 # =========================================================
-# 4. SIDEBAR FILTER
+# 5. SIDEBAR FILTER
 # =========================================================
 
-st.sidebar.title("🔍 Filter Analisis")
+st.sidebar.header("🔎 Filter Dashboard")
 
-st.sidebar.caption(
-    "Gunakan filter berikut untuk mengatur data dashboard."
-)
+df_terfilter = df
+
+
+# ---------------------------------------------------------
+# FILTER WILAYAH
+# ---------------------------------------------------------
 
 daftar_wilayah = sorted(
-    df["wilayah"].unique().to_list()
+    df["wilayah"].drop_nulls().unique().to_list()
 )
 
-daftar_kategori = sorted(
-    df["kategori"].unique().to_list()
-)
-
-wilayah_terpilih = st.sidebar.multiselect(
-    "Wilayah Pickup",
+pilihan_wilayah = st.sidebar.multiselect(
+    "Pilih Wilayah",
     options=daftar_wilayah,
     default=daftar_wilayah
 )
 
-kategori_terpilih = st.sidebar.multiselect(
-    "Metode Pembayaran",
+if pilihan_wilayah:
+
+    df_terfilter = df_terfilter.filter(
+        pl.col("wilayah").is_in(pilihan_wilayah)
+    )
+
+
+# ---------------------------------------------------------
+# FILTER KATEGORI
+# ---------------------------------------------------------
+
+daftar_kategori = sorted(
+    df["kategori"].drop_nulls().unique().to_list()
+)
+
+pilihan_kategori = st.sidebar.multiselect(
+    "Pilih Kategori",
     options=daftar_kategori,
     default=daftar_kategori
 )
 
+if pilihan_kategori:
 
-# =========================================================
-# 5. FILTER TANGGAL
-# =========================================================
+    df_terfilter = df_terfilter.filter(
+        pl.col("kategori").is_in(pilihan_kategori)
+    )
+
+
+# ---------------------------------------------------------
+# FILTER RENTANG TANGGAL - SUDAH DIPERBAIKI
+# ---------------------------------------------------------
+
+st.sidebar.subheader("📅 Rentang Tanggal")
 
 tanggal_min = df["tanggal"].min()
-tanggal_maks = df["tanggal"].max()
+tanggal_max = df["tanggal"].max()
 
-if tanggal_min is None or tanggal_maks is None:
-    st.error("Rentang tanggal tidak tersedia.")
-    st.stop()
+# Pastikan dataset memiliki tanggal
+if tanggal_min is None or tanggal_max is None:
 
-rentang_tanggal = st.sidebar.date_input(
-    "Rentang Tanggal",
-    value=(tanggal_min, tanggal_maks),
-    min_value=tanggal_min,
-    max_value=tanggal_maks,
-    format="DD/MM/YYYY"
-)
-
-if isinstance(rentang_tanggal, (tuple, list)):
-
-    if len(rentang_tanggal) == 2:
-        tanggal_awal, tanggal_akhir = rentang_tanggal
-
-    elif len(rentang_tanggal) == 1:
-        tanggal_awal = rentang_tanggal[0]
-        tanggal_akhir = rentang_tanggal[0]
-
-    else:
-        tanggal_awal = tanggal_min
-        tanggal_akhir = tanggal_maks
+    st.sidebar.warning("Data tanggal tidak tersedia.")
 
 else:
-    tanggal_awal = rentang_tanggal
-    tanggal_akhir = rentang_tanggal
 
-if tanggal_awal > tanggal_akhir:
-    st.sidebar.error("Tanggal awal melebihi tanggal akhir.")
-    st.stop()
+    rentang_tanggal = st.sidebar.date_input(
+        "Pilih Rentang Tanggal",
+        value=(tanggal_min, tanggal_max),
+        min_value=tanggal_min,
+        max_value=tanggal_max,
+        format="DD/MM/YYYY"
+    )
+
+    # date_input dapat mengembalikan:
+    # - tuple 0 tanggal
+    # - tuple 1 tanggal
+    # - tuple 2 tanggal
+    # - satu objek date
+    if isinstance(rentang_tanggal, (tuple, list)):
+
+        if len(rentang_tanggal) == 2:
+
+            tanggal_awal = rentang_tanggal[0]
+            tanggal_akhir = rentang_tanggal[1]
+
+        elif len(rentang_tanggal) == 1:
+
+            tanggal_awal = rentang_tanggal[0]
+            tanggal_akhir = tanggal_awal
+
+        else:
+
+            tanggal_awal = tanggal_min
+            tanggal_akhir = tanggal_max
+
+    else:
+
+        tanggal_awal = rentang_tanggal
+        tanggal_akhir = rentang_tanggal
+
+    # Pastikan tanggal awal tidak lebih besar dari tanggal akhir
+    if tanggal_awal > tanggal_akhir:
+
+        st.sidebar.warning(
+            "Tanggal awal tidak boleh melebihi tanggal akhir."
+        )
+
+    else:
+
+        # Filter menggunakan tipe Date Polars
+        df_terfilter = df_terfilter.filter(
+            pl.col("tanggal").is_between(
+                pl.lit(tanggal_awal).cast(pl.Date),
+                pl.lit(tanggal_akhir).cast(pl.Date),
+                closed="both"
+            )
+        )
 
 
 # =========================================================
-# 6. FILTER DATA
+# 6. INFORMASI FILTER
 # =========================================================
 
-df_terfilter = df.filter(
+st.sidebar.divider()
 
-    pl.col("wilayah").is_in(wilayah_terpilih)
-
-    & pl.col("kategori").is_in(kategori_terpilih)
-
-    & (pl.col("tanggal") >= pl.lit(tanggal_awal))
-
-    & (pl.col("tanggal") <= pl.lit(tanggal_akhir))
-
+st.sidebar.metric(
+    "Jumlah Data Setelah Filter",
+    f"{df_terfilter.height:,}"
 )
 
-
-# =========================================================
-# 7. KPI DASHBOARD
-# =========================================================
-
-st.subheader("📊 Ringkasan Perjalanan")
-
-if df_terfilter.height == 0:
+if df_terfilter.is_empty():
 
     st.warning(
-        "Tidak ada data yang sesuai dengan filter. "
-        "Silakan ubah pilihan filter."
+        "Tidak ada data yang ditemukan berdasarkan filter yang dipilih."
     )
 
     st.stop()
 
-total_perjalanan = (
-    df_terfilter["volume"].sum() or 0
-)
+
+# =========================================================
+# 7. PERHITUNGAN KPI
+# =========================================================
+
+total_volume = df_terfilter["volume"].sum() or 0
 
 total_pembayaran = (
     df_terfilter["total_pembayaran"].sum() or 0
 )
 
 rata_pembayaran = (
-    total_pembayaran / total_perjalanan
-    if total_perjalanan > 0 else 0
+    total_pembayaran / total_volume
+    if total_volume > 0
+    else 0
 )
 
-nilai_tertinggi = df_terfilter[
-    "nilai_metrik"
-].max()
+nilai_maksimum = (
+    df_terfilter["nilai_metrik"].max() or 0
+)
 
-jumlah_wilayah = df_terfilter[
-    "wilayah"
-].n_unique()
+jumlah_wilayah = (
+    df_terfilter["wilayah"].n_unique()
+)
+
+
+# =========================================================
+# 8. KPI DASHBOARD
+# =========================================================
+
+st.subheader("📊 Ringkasan Data")
 
 col1, col2, col3, col4 = st.columns(4)
 
 col1.metric(
-    "Total Perjalanan",
-    f"{total_perjalanan:,.0f}"
+    "Total Volume Perjalanan",
+    f"{total_volume:,}"
 )
 
 col2.metric(
     "Rata-rata Pembayaran",
-    f"${rata_pembayaran:,.2f}"
+    f"{rata_pembayaran:,.2f}"
 )
 
 col3.metric(
     "Nilai Metrik Tertinggi",
-    f"{nilai_tertinggi:,.2f}"
-    if nilai_tertinggi is not None else "0"
+    f"{nilai_maksimum:,.2f}"
 )
 
 col4.metric(
-    "Lokasi Pickup Aktif",
+    "Jumlah Wilayah",
     f"{jumlah_wilayah:,}"
 )
 
-st.caption(
-    f"Periode analisis: "
-    f"{tanggal_awal.strftime('%d/%m/%Y')} "
-    f"sampai {tanggal_akhir.strftime('%d/%m/%Y')}"
-)
-
-st.caption(
-    f"Kelompok data setelah filter: "
-    f"{df_terfilter.height:,} baris"
-)
+st.divider()
 
 
 # =========================================================
-# 8. MEMBUAT TAB DASHBOARD
+# 9. TAB DASHBOARD
 # =========================================================
 
 tab1, tab2, tab3, tab4 = st.tabs([
-
-    "📈 Analisis Temporal",
-
-    "📊 Distribusi & Komposisi",
-
-    "📋 Tabel Data",
-
-    "🚕 Jam Sibuk & Jarak"
-
+    "📈 Tren Perjalanan",
+    "💳 Analisis Kategori",
+    "📋 Data",
+    "⏰ Analisis Waktu"
 ])
 
 
 # =========================================================
-# TAB 1: ANALISIS TEMPORAL
+# TAB 1: TREN PERJALANAN
 # =========================================================
 
 with tab1:
 
-    st.subheader("📈 Tren Rata-rata Pembayaran Harian")
+    st.subheader("Tren Perjalanan dan Pembayaran")
 
-    df_tren = (
-
+    # Agregasi harian
+    data_harian = (
         df_terfilter
-
         .group_by("tanggal")
-
         .agg([
-
-            pl.col("total_pembayaran").sum(),
-
-            pl.col("volume").sum()
-
+            pl.col("volume").sum().alias("total_perjalanan"),
+            pl.col("total_pembayaran").sum().alias("total_pembayaran")
         ])
-
         .sort("tanggal")
-
-        .with_columns(
-
-            pl.when(pl.col("volume") > 0)
-
-            .then(
-                pl.col("total_pembayaran")
-                / pl.col("volume")
-            )
-
-            .otherwise(0)
-
-            .alias("rata_pembayaran")
-
-        )
-
-        .with_columns(
-
-            pl.col("rata_pembayaran")
-
-            .rolling_mean(window_size=7)
-
-            .alias("moving_average")
-
-        )
-
     )
 
-    fig_tren = go.Figure()
+    data_harian = data_harian.with_columns(
+        (
+            pl.col("total_pembayaran")
+            / pl.col("total_perjalanan").replace(0, None)
+        ).alias("rata_pembayaran")
+    )
 
-    fig_tren.add_trace(
+    data_harian = data_harian.with_columns(
+        pl.col("rata_pembayaran")
+        .rolling_mean(window_size=7)
+        .alias("moving_average")
+    )
 
+    chart1 = go.Figure()
+
+    chart1.add_trace(
         go.Scatter(
-            x=df_tren["tanggal"].to_list(),
-            y=df_tren["rata_pembayaran"].to_list(),
+            x=data_harian["tanggal"].to_list(),
+            y=data_harian["rata_pembayaran"].to_list(),
             mode="lines",
             name="Rata-rata Pembayaran"
         )
-
     )
 
-    fig_tren.add_trace(
-
+    chart1.add_trace(
         go.Scatter(
-            x=df_tren["tanggal"].to_list(),
-            y=df_tren["moving_average"].to_list(),
+            x=data_harian["tanggal"].to_list(),
+            y=data_harian["moving_average"].to_list(),
             mode="lines",
             name="Moving Average 7 Hari"
         )
-
     )
 
-    fig_tren.update_layout(
+    chart1.update_layout(
         title="Tren Rata-rata Pembayaran Harian",
         xaxis_title="Tanggal",
-        yaxis_title="Pembayaran (USD)",
-        template="plotly_white",
-        hovermode="x unified",
-        height=430
+        yaxis_title="Rata-rata Pembayaran",
+        hovermode="x unified"
     )
 
     st.plotly_chart(
-        fig_tren,
-        width="stretch"
+        chart1,
+        use_container_width=True
     )
 
-    # Volume perjalanan harian.
-
-    st.subheader("🚕 Jumlah Perjalanan Harian")
-
-    df_volume = (
-
-        df_terfilter
-
-        .group_by("tanggal")
-
-        .agg(
-            pl.col("volume").sum().alias("jumlah_perjalanan")
-        )
-
-        .sort("tanggal")
-
+    # Grafik volume perjalanan
+    chart2 = px.line(
+        data_harian.to_pandas(),
+        x="tanggal",
+        y="total_perjalanan",
+        title="Volume Perjalanan Harian",
+        markers=True
     )
 
-    fig_volume = go.Figure()
-
-    fig_volume.add_trace(
-
-        go.Bar(
-            x=df_volume["tanggal"].to_list(),
-            y=df_volume["jumlah_perjalanan"].to_list(),
-            name="Jumlah Perjalanan"
-        )
-
-    )
-
-    fig_volume.update_layout(
-        title="Volume Perjalanan per Hari",
+    chart2.update_layout(
         xaxis_title="Tanggal",
-        yaxis_title="Jumlah Perjalanan",
-        template="plotly_white",
-        height=400
+        yaxis_title="Total Perjalanan"
     )
 
     st.plotly_chart(
-        fig_volume,
-        width="stretch"
+        chart2,
+        use_container_width=True
     )
 
 
 # =========================================================
-# TAB 2: DISTRIBUSI DAN KOMPOSISI
+# TAB 2: ANALISIS KATEGORI
 # =========================================================
 
 with tab2:
 
-    st.subheader("📊 Distribusi Pembayaran Berdasarkan Kategori")
-
-    df_kategori = (
-
-        df_terfilter
-
-        .group_by("kategori")
-
-        .agg([
-
-            pl.col("volume").sum(),
-
-            pl.col("total_pembayaran").sum()
-
-        ])
-
-        .sort("volume", descending=True)
-
-    )
+    st.subheader("Analisis Berdasarkan Kategori")
 
     col1, col2 = st.columns(2)
 
-    # Pie chart.
+    # Agregasi kategori
+    data_kategori = (
+        df_terfilter
+        .group_by("kategori")
+        .agg(
+            pl.col("volume").sum().alias("total_volume")
+        )
+        .sort("total_volume", descending=True)
+    )
 
     with col1:
 
-        fig_pie = go.Figure(
-
-            data=[
-
-                go.Pie(
-                    labels=df_kategori["kategori"].to_list(),
-                    values=df_kategori["volume"].to_list(),
-                    hole=0.4
-                )
-
-            ]
-
-        )
-
-        fig_pie.update_layout(
-            title="Komposisi Metode Pembayaran",
-            template="plotly_white",
-            height=400
+        fig_pie = px.pie(
+            data_kategori.to_pandas(),
+            names="kategori",
+            values="total_volume",
+            title="Distribusi Volume Berdasarkan Kategori",
+            hole=0.4
         )
 
         st.plotly_chart(
             fig_pie,
-            width="stretch"
+            use_container_width=True
         )
-
-    # Bar chart.
 
     with col2:
 
-        fig_bayar = go.Figure()
-
-        fig_bayar.add_trace(
-
-            go.Bar(
-                x=df_kategori["kategori"].to_list(),
-                y=df_kategori["total_pembayaran"].to_list(),
-                name="Total Pembayaran"
-            )
-
+        fig_bar = px.bar(
+            data_kategori.to_pandas(),
+            x="kategori",
+            y="total_volume",
+            title="Perbandingan Volume Setiap Kategori",
+            text_auto=True
         )
 
-        fig_bayar.update_layout(
-            title="Total Pembayaran per Kategori",
-            xaxis_title="Kategori Pembayaran",
-            yaxis_title="Total Pembayaran (USD)",
-            template="plotly_white",
-            height=400
+        fig_bar.update_layout(
+            xaxis_title="Kategori",
+            yaxis_title="Total Volume"
         )
 
         st.plotly_chart(
-            fig_bayar,
-            width="stretch"
+            fig_bar,
+            use_container_width=True
         )
 
-    # Box plot.
+    st.divider()
 
-    st.subheader("📦 Distribusi Nilai Metrik per Kategori")
+    st.subheader("Distribusi Nilai Metrik")
 
-    fig_box = go.Figure()
-
-    for kategori in kategori_terpilih:
-
-        data_kategori = (
-
-            df_terfilter
-
-            .filter(pl.col("kategori") == kategori)
-
-            .select("nilai_metrik")
-
-            .drop_nulls()
-
-        )
-
-        if data_kategori.height > 0:
-
-            # Ambil sampel agar grafik tidak terlalu berat.
-
-            if data_kategori.height > BATAS_BOXPLOT:
-
-                data_sampel = data_kategori.sample(
-                    n=BATAS_BOXPLOT,
-                    seed=42
-                )
-
-            else:
-
-                data_sampel = data_kategori
-
-            fig_box.add_trace(
-
-                go.Box(
-                    y=data_sampel["nilai_metrik"].to_list(),
-                    name=kategori,
-                    boxmean=True
-                )
-
+    # Sampling agar grafik tidak terlalu berat
+    data_boxplot = (
+        df_terfilter
+        .group_by("kategori")
+        .map_groups(
+            lambda group: group.sample(
+                n=min(group.height, 1500),
+                seed=42
             )
+        )
+    )
 
-    fig_box.update_layout(
-        title="Sebaran Nilai Metrik",
-        yaxis_title="Nilai Metrik",
-        template="plotly_white",
-        height=450
+    fig_box = px.box(
+        data_boxplot.to_pandas(),
+        x="kategori",
+        y="nilai_metrik",
+        title="Distribusi Nilai Metrik Berdasarkan Kategori"
     )
 
     st.plotly_chart(
         fig_box,
-        width="stretch"
-    )
-
-    st.caption(
-        f"Box Plot menggunakan maksimal "
-        f"{BATAS_BOXPLOT:,} sampel per kategori."
+        use_container_width=True
     )
 
 
 # =========================================================
-# TAB 3: TABEL DATA DAN DOWNLOAD
+# TAB 3: DATASET
 # =========================================================
 
 with tab3:
 
-    st.subheader("📋 Cuplikan Data Hasil Agregasi")
+    st.subheader("📋 Tabel Dataset")
 
     st.write(
-        f"Jumlah kelompok data: {df_terfilter.height:,}"
+        "Menampilkan maksimal 100 baris pertama dari data hasil filter."
     )
 
     st.dataframe(
-        df_terfilter.head(100),
-        width="stretch",
-        hide_index=True
+        df_terfilter.head(100).to_pandas(),
+        use_container_width=True,
+        height=400
     )
 
     st.divider()
 
-    st.subheader("📥 Download Hasil Analisis")
+    st.subheader("Download Data")
 
     st.caption(
-        f"Unduhan dibatasi maksimal {BATAS_DOWNLOAD:,} "
-        "baris untuk menjaga penggunaan memori."
+        "Untuk menjaga penggunaan memori, file CSV dibatasi "
+        "maksimal 100.000 baris pertama."
     )
 
-    data_download = df_terfilter.head(
-        BATAS_DOWNLOAD
-    ).write_csv()
+    data_download = df_terfilter.head(100_000)
+
+    csv = data_download.write_csv()
 
     st.download_button(
-        label="Download Hasil Analisis CSV",
-        data=data_download,
-        file_name="hasil_analisis_nyc_taxi.csv",
+        label="⬇️ Download Data CSV",
+        data=csv,
+        file_name="nyc_yellow_taxi_filtered.csv",
         mime="text/csv"
     )
 
 
 # =========================================================
-# TAB 4: JAM SIBUK, JARAK DAN BULANAN
+# TAB 4: ANALISIS WAKTU
 # =========================================================
 
 with tab4:
 
+    st.subheader("Analisis Berdasarkan Waktu")
+
+    col1, col2 = st.columns(2)
+
     # -----------------------------------------------------
-    # A. ANALISIS JAM SIBUK
+    # ANALISIS JAM
     # -----------------------------------------------------
 
-    st.subheader("🕒 Analisis Jam Sibuk Perjalanan")
-
-    df_jam = (
-
+    data_jam = (
         df_terfilter
-
         .group_by("jam")
-
         .agg(
-            pl.col("volume").sum().alias("jumlah_perjalanan")
+            pl.col("volume").sum().alias("total_volume")
         )
-
         .sort("jam")
-
     )
 
-    if df_jam.height > 0:
+    with col1:
 
-        jam_tertinggi = (
-
-            df_jam
-
-            .sort("jumlah_perjalanan", descending=True)
-
-            .row(0, named=True)
-
-        )
-
-        col1, col2 = st.columns(2)
-
-        col1.metric(
-            "Jam dengan Perjalanan Terbanyak",
-            f"{jam_tertinggi['jam']:02d}:00"
-        )
-
-        col2.metric(
-            "Jumlah Perjalanan",
-            f"{jam_tertinggi['jumlah_perjalanan']:,}"
-        )
-
-        fig_jam = go.Figure()
-
-        fig_jam.add_trace(
-
-            go.Bar(
-                x=df_jam["jam"].to_list(),
-                y=df_jam["jumlah_perjalanan"].to_list(),
-                name="Jumlah Perjalanan"
-            )
-
+        fig_jam = px.bar(
+            data_jam.to_pandas(),
+            x="jam",
+            y="total_volume",
+            title="Volume Perjalanan Berdasarkan Jam",
+            text_auto=True
         )
 
         fig_jam.update_layout(
-            title="Jumlah Perjalanan Berdasarkan Jam Pickup",
-            xaxis_title="Jam Pickup",
-            yaxis_title="Jumlah Perjalanan",
-            xaxis=dict(
-                tickmode="linear",
-                tick0=0,
-                dtick=1
-            ),
-            template="plotly_white",
-            height=400
+            xaxis_title="Jam",
+            yaxis_title="Total Perjalanan"
         )
 
         st.plotly_chart(
             fig_jam,
-            width="stretch"
+            use_container_width=True
         )
 
-    st.divider()
-
     # -----------------------------------------------------
-    # B. DISTRIBUSI JARAK PERJALANAN
+    # ANALISIS JARAK
     # -----------------------------------------------------
 
-    st.subheader("📏 Distribusi Jarak Perjalanan")
-
-    df_jarak = (
-
+    data_jarak = (
         df_terfilter
-
         .group_by("kategori_jarak")
-
         .agg(
-            pl.col("volume").sum().alias("jumlah_perjalanan")
+            pl.col("volume").sum().alias("total_volume")
         )
-
-        .sort("kategori_jarak")
-
+        .sort("total_volume", descending=True)
     )
 
-    if df_jarak.height > 0:
+    with col2:
 
-        kategori_terbanyak = (
-
-            df_jarak
-
-            .sort("jumlah_perjalanan", descending=True)
-
-            .row(0, named=True)
-
-        )
-
-        st.metric(
-            "Kategori Jarak Terbanyak",
-            kategori_terbanyak["kategori_jarak"]
-        )
-
-        fig_jarak = go.Figure()
-
-        fig_jarak.add_trace(
-
-            go.Bar(
-                x=df_jarak["kategori_jarak"].to_list(),
-                y=df_jarak["jumlah_perjalanan"].to_list(),
-                name="Jumlah Perjalanan"
-            )
-
+        fig_jarak = px.bar(
+            data_jarak.to_pandas(),
+            x="kategori_jarak",
+            y="total_volume",
+            title="Volume Berdasarkan Kategori Jarak",
+            text_auto=True
         )
 
         fig_jarak.update_layout(
-            title="Jumlah Perjalanan Berdasarkan Jarak",
             xaxis_title="Kategori Jarak",
-            yaxis_title="Jumlah Perjalanan",
-            template="plotly_white",
-            height=400
+            yaxis_title="Total Perjalanan"
         )
 
         st.plotly_chart(
             fig_jarak,
-            width="stretch"
+            use_container_width=True
         )
 
     st.divider()
 
     # -----------------------------------------------------
-    # C. ANALISIS BULANAN
+    # ANALISIS BULAN
     # -----------------------------------------------------
 
-    st.subheader("📅 Analisis Perjalanan dan Pembayaran Bulanan")
+    st.subheader("Analisis Perjalanan Bulanan")
 
-    df_bulan = (
-
+    data_bulan = (
         df_terfilter
-
         .with_columns(
             pl.col("tanggal").dt.month().alias("nomor_bulan")
         )
-
         .group_by("nomor_bulan")
-
         .agg([
-
-            pl.col("bulan").first().alias("bulan"),
-
-            pl.col("volume").sum().alias("jumlah_perjalanan"),
-
-            pl.col("total_pembayaran").sum().alias(
-                "total_pembayaran"
-            )
-
+            pl.col("volume").sum().alias("total_volume"),
+            pl.col("total_pembayaran").sum().alias("total_pembayaran")
         ])
-
         .sort("nomor_bulan")
-
     )
 
-    col1, col2 = st.columns(2)
+    nama_bulan = {
+        1: "Januari",
+        2: "Februari",
+        3: "Maret",
+        4: "April",
+        5: "Mei",
+        6: "Juni",
+        7: "Juli",
+        8: "Agustus",
+        9: "September",
+        10: "Oktober",
+        11: "November",
+        12: "Desember"
+    }
 
-    with col1:
+    data_bulan = data_bulan.with_columns(
+        pl.col("nomor_bulan")
+        .replace_strict(nama_bulan)
+        .alias("nama_bulan")
+    )
 
-        fig_bulan_trip = go.Figure()
+    fig_bulan = px.bar(
+        data_bulan.to_pandas(),
+        x="nama_bulan",
+        y="total_volume",
+        title="Total Volume Perjalanan Per Bulan",
+        text_auto=True,
+        category_orders={
+            "nama_bulan": list(nama_bulan.values())
+        }
+    )
 
-        fig_bulan_trip.add_trace(
+    fig_bulan.update_layout(
+        xaxis_title="Bulan",
+        yaxis_title="Total Perjalanan"
+    )
 
-            go.Bar(
-                x=df_bulan["bulan"].to_list(),
-                y=df_bulan["jumlah_perjalanan"].to_list(),
-                name="Jumlah Perjalanan"
-            )
-
-        )
-
-        fig_bulan_trip.update_layout(
-            title="Jumlah Perjalanan per Bulan",
-            xaxis_title="Bulan",
-            yaxis_title="Jumlah Perjalanan",
-            template="plotly_white",
-            height=400
-        )
-
-        st.plotly_chart(
-            fig_bulan_trip,
-            width="stretch"
-        )
-
-    with col2:
-
-        fig_bulan_bayar = go.Figure()
-
-        fig_bulan_bayar.add_trace(
-
-            go.Scatter(
-                x=df_bulan["bulan"].to_list(),
-                y=df_bulan["total_pembayaran"].to_list(),
-                mode="lines+markers",
-                name="Total Pembayaran"
-            )
-
-        )
-
-        fig_bulan_bayar.update_layout(
-            title="Total Pembayaran per Bulan",
-            xaxis_title="Bulan",
-            yaxis_title="Total Pembayaran (USD)",
-            template="plotly_white",
-            height=400
-        )
-
-        st.plotly_chart(
-            fig_bulan_bayar,
-            width="stretch"
-        )
-
-    st.subheader("Ringkasan Data Bulanan")
-
-    st.dataframe(
-        df_bulan.drop("nomor_bulan"),
-        width="stretch",
-        hide_index=True
+    st.plotly_chart(
+        fig_bulan,
+        use_container_width=True
     )
 
 
@@ -896,7 +683,14 @@ with tab4:
 
 st.divider()
 
-st.caption(
-    "NYC Yellow Taxi Analytics | Dataset 2024 | "
-    "DuckDB • Polars • Streamlit • Plotly • Hugging Face"
-)
+st.markdown("""
+<div style="text-align:center">
+
+**NYC Yellow Taxi Analytics Dashboard**
+
+Produk Data Interaktif — Tugas 2 Analisis Big Data
+
+Dataset: NYC Yellow Taxi Trip Records 2024
+
+</div>
+""", unsafe_allow_html=True)
